@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FTM Bureau Brussels | FocusFeed Intelligence</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;700&family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --ftm-black: #111111;
+            --ftm-paper: #F3EFEA;
+            --ftm-white: #FFFFFF;
+            --ftm-red: #D12E2E;
+        }
+        
+        body {
+            font-family: 'Roboto', sans-serif;
+            background-color: var(--ftm-black);
+            color: var(--ftm-paper);
+            overflow: hidden;
+        }
+
+        h1, h2, h3, h4, .ftm-font {
+            font-family: 'Oswald', sans-serif;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* Draggables */
+        .draggable-node {
+            cursor: grab;
+            transition: transform 0.1s, box-shadow 0.3s, opacity 0.5s ease;
+            touch-action: none;
+            user-select: none;
+            position: absolute; 
+            overflow: hidden;
+        }
+        .draggable-node:active {
+            cursor: grabbing;
+            transform: scale(1.1);
+            box-shadow: 0 0 30px var(--ftm-red);
+            z-index: 50;
+        }
+        .draggable-node.dropped {
+            transition: all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+            z-index: 35; /* Lowered slightly to ensure header z-50 is on top */
+            box-shadow: 0 0 0 4px var(--ftm-black), 0 0 0 6px var(--ftm-white);
+        }
+
+        /* Reload Overlay */
+        .reload-overlay {
+            position: absolute;
+            inset: 0;
+            background-color: rgba(209, 46, 46, 0.95);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+            pointer-events: none;
+        }
+        /* Show only when active and hovered */
+        .draggable-node.dropped:hover .reload-overlay {
+            opacity: 1;
+            pointer-events: auto;
+            cursor: pointer;
+        }
+
+        /* Hub Pulse */
+        .hub-pulse {
+            animation: pulse-ring 3s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.3); }
+            70% { transform: scale(1); box-shadow: 0 0 0 20px rgba(255, 255, 255, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+        }
+
+        /* Panel Animations */
+        .feed-panel {
+            transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+            transform: translateY(100%);
+            z-index: 60; /* VERHOOGD: Zorgt ervoor dat dit paneel altijd boven de header (z-50) is */
+        }
+        .feed-panel.active {
+            transform: translateY(0);
+        }
+
+        /* Detail Panel - Not used in this version but kept for consistency */
+        .detail-panel {
+            display: none; 
+        }
+
+        /* Tabs (Now vertical list items) */
+        .tab-btn {
+            background-color: transparent;
+            color: var(--ftm-black);
+            transition: all 0.2s;
+            border-left: 3px solid transparent;
+            font-weight: 500;
+            padding: 0.75rem 0.5rem;
+            text-align: left;
+            width: 100%;
+        }
+        .tab-btn:hover {
+            background-color: #f0f0f0;
+        }
+        .tab-btn.active-tab {
+            background-color: #e5e5e5;
+            color: var(--ftm-red);
+            font-weight: bold;
+            border-left: 3px solid var(--ftm-red);
+        }
+
+        /* --- SVG Animation for Instruction --- */
+        .animated-line {
+            stroke: rgba(255, 255, 255, 0.4); /* Semi-transparent white */
+            stroke-width: 1.5; /* Thicker line */
+            animation: glow-flow 3s ease-in-out infinite;
+            stroke-linecap: round;
+        }
+
+        @keyframes glow-flow {
+            0% { opacity: 0.5; }
+            50% { opacity: 0.9; }
+            100% { opacity: 0.5; }
+        }
+
+
+        /* --- MOBILE RESPONSIVENESS (iPhone 14 Pro Max @ 430px) --- */
+        @media (max-width: 768px) {
+            /* Header Fix: Make FTM logo compact */
+            .header-logo {
+                width: 150px;
+            }
+            .header-nexus-title {
+                display: none; /* Hide secondary title */
+            }
+
+            /* Arena: Increase space for drag path */
+            #drag-arena {
+                padding-top: 100px;
+                padding-bottom: 100px;
+            }
+
+            /* Center Hub Size */
+            #drop-zone {
+                width: 120px;
+                height: 120px;
+            }
+            #drop-zone > div {
+                width: 100px;
+                height: 100px;
+            }
+            #hub-text {
+                font-size: 1.5rem;
+            }
+
+            /* Reposition Nodes to prevent overlap */
+            #node-finance { top: 15%; left: 10%; width: 100px; height: 100px; }
+            #node-security { top: 15%; right: 10%; width: 100px; height: 100px; }
+            #node-tech { bottom: 15%; left: 10%; width: 100px; height: 100px; }
+            #node-climate { bottom: 15%; right: 10%; width: 100px; height: 100px; }
+            .draggable-node span { font-size: 0.6rem; } /* Smaller text in node */
+            .draggable-node svg { width: 1.5rem; height: 1.5rem; }
+
+            /* Feed Panel Mobile Height */
+            .feed-panel {
+                top: 50%; /* Starts lower to give view of the hub */
+            }
+            .feed-panel.active {
+                transform: translateY(0);
+            }
+            #feed-title {
+                font-size: 2rem;
+            }
+            
+            /* Featured Briefing Layout Fix (Stacking) */
+            #featured-briefing .flex-col {
+                flex-direction: column;
+            }
+            #featured-briefing .lg\:w-1\/3, #featured-briefing .lg\:w-2\/3 {
+                width: 100%;
+            }
+        }
+
+        /* --- DESKTOP POSITIONING FIX (Use wider margins for no overlap) --- */
+        @media (min-width: 769px) {
+            #node-finance { top: 15%; left: 15%; }
+            #node-security { top: 15%; right: 15%; }
+            #node-tech { bottom: 15%; left: 15%; }
+            #node-climate { bottom: 15%; right: 15%; }
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen">
+
+    <!-- HEADER -->
+    <header class="absolute top-0 left-0 right-0 p-6 z-50 flex justify-between items-center pointer-events-none">
+        <div class="flex items-end header-logo w-48 select-none pointer-events-auto">
+            <span class="text-2xl font-bold font-['Oswald'] leading-none text-white">FOLLOW THE</span>
+            <div class="bg-white h-[2px] mb-[4px] flex-grow mx-2"></div>
+            <span class="text-2xl font-bold font-['Oswald'] leading-none text-white">MONEY</span>
+        </div>
+        <div class="bg-white/10 backdrop-blur-sm px-4 py-2 rounded border border-white/20 pointer-events-auto header-nexus-title">
+            <span class="text-xs uppercase tracking-widest font-bold text-white">FTM FOCUSFEED</span>
+        </div>
+    </header>
+
+    <!-- STEP 1: SELECTION ARENA -->
+    <div id="drag-arena" class="relative w-full h-full flex-shrink-0 transition-all duration-700 ease-in-out flex items-center justify-center bg-[#111]">
+        
+        <!-- Instruction Text -->
+        <div id="instruction-text" class="absolute bottom-10 text-center transition-opacity duration-500">
+            <p class="text-gray-400 text-sm font-mono uppercase tracking-widest mb-2">Step 1</p>
+            <p class="text-white font-['Oswald'] text-xl">Drag your File of Interest to the center</p>
+        </div>
+
+        <!-- Center Hub -->
+        <div id="drop-zone" class="w-48 h-48 rounded-full border-2 border-dashed border-gray-600 flex items-center justify-center relative z-10">
+            <div class="w-40 h-40 bg-black border-4 border-white rounded-full flex items-center justify-center shadow-2xl hub-pulse z-20">
+                <span id="hub-text" class="text-white font-['Oswald'] text-3xl font-bold tracking-tighter text-center leading-none select-none">FTM<br>FOCUSFEED</span>
+            </div>
+        </div>
+
+        <!-- SVG Connections (Removed all lines/animations as requested) -->
+        <svg class="absolute inset-0 w-full h-full pointer-events-none"></svg>
+
+        <!-- 1. Finance Node -->
+        <div id="node-finance" class="draggable-node w-32 h-32 bg-[#222] border-2 border-gray-500 hover:border-white rounded-full flex flex-col items-center justify-center shadow-lg z-30 group" style="top: 15%; left: 15%;">
+            <svg class="w-8 h-8 text-gray-400 group-hover:text-red-500 mb-2 transition" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            <span class="text-white font-['Oswald'] text-xs font-bold tracking-wide text-center leading-tight pointer-events-none">FINANCE &<br>ECONOMY</span>
+            <div class="reload-overlay" onclick="resetAll(event)">
+                <svg class="w-8 h-8 text-white mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                <span class="text-white font-['Oswald'] text-[10px] font-bold uppercase tracking-widest">Change Sector</span>
+            </div>
+        </div>
+
+        <!-- 2. Security Node -->
+        <div id="node-security" class="draggable-node w-32 h-32 bg-[#222] border-2 border-gray-500 hover:border-white rounded-full flex flex-col items-center justify-center shadow-lg z-30 group" style="top: 15%; right: 15%;">
+            <svg class="w-8 h-8 text-gray-400 group-hover:text-red-500 mb-2 transition" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
+            <span class="text-white font-['Oswald'] text-xs font-bold tracking-wide text-center leading-tight pointer-events-none">SECURITY &<br>DEFENCE</span>
+            <div class="reload-overlay" onclick="resetAll(event)">
+                <svg class="w-8 h-8 text-white mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                <span class="text-white font-['Oswald'] text-[10px] font-bold uppercase tracking-widest">Change Sector</span>
+            </div>
+        </div>
+
+        <!-- 3. Tech Node -->
+        <div id="node-tech" class="draggable-node w-32 h-32 bg-[#222] border-2 border-gray-500 hover:border-white rounded-full flex flex-col items-center justify-center shadow-lg z-30 group" style="bottom: 15%; left: 15%;">
+            <svg class="w-8 h-8 text-gray-400 group-hover:text-red-500 mb-2 transition" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+            <span class="text-white font-['Oswald'] text-xs font-bold tracking-wide text-center leading-tight pointer-events-none">DEMOCRACY &<br>TECH</span>
+            <div class="reload-overlay" onclick="resetAll(event)">
+                <svg class="w-8 h-8 text-white mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                <span class="text-white font-['Oswald'] text-[10px] font-bold uppercase tracking-widest">Change Sector</span>
+            </div>
+        </div>
+
+        <!-- 4. Climate Node -->
+        <div id="node-climate" class="draggable-node w-32 h-32 bg-[#222] border-2 border-gray-500 hover:border-white rounded-full flex flex-col items-center justify-center shadow-lg z-30 group" style="bottom: 15%; right: 15%;">
+            <svg class="w-8 h-8 text-gray-400 group-hover:text-red-500 mb-2 transition" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+            <span class="text-white font-['Oswald'] text-xs font-bold tracking-wide text-center leading-tight pointer-events-none">CLIMATE &<br>ENERGY</span>
+            <div class="reload-overlay" onclick="resetAll(event)">
+                <svg class="w-8 h-8 text-white mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                <span class="text-white font-['Oswald'] text-[10px] font-bold uppercase tracking-widest">Change Sector</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- STEP 2: THE FEED (Initially hidden) -->
+    <div id="feed-panel" class="feed-panel fixed inset-0 top-[30%] md:top-[30%] lg:top-[30%] bg-[#F3EFEA] z-40 rounded-t-3xl shadow-2xl overflow-y-auto flex flex-col border-t-4 border-red-600">
+        
+        <div id="feed-content-scroll" class="p-8 lg:p-12 max-w-5xl mx-auto w-full">
+            
+            <!-- List of Other Articles -->
+            <div id="article-list-header" class="border-t-2 border-black pt-6 mb-4">
+                <h3 class="text-2xl font-['Oswald'] font-bold uppercase mb-2 text-black">RECENT ARTICLES</h3>
+                <p class="text-sm text-gray-600 mb-4">These are the latest FTM investigations. Our analysts have translated the key data points to show **how each story impacts your specific area of expertise**.</p>
+            </div>
+            
+            <!-- Tab Navigation (Articles as Tabs) -->
+            <div id="tab-nav" class="mb-8 flex flex-col border-b border-gray-300">
+                <!-- Tabs injected here -->
+            </div>
+
+            <!-- Content Area (Dynamically Rendered Tool/Summary) -->
+            <div id="tab-content">
+                 <!-- Featured Briefing - Displayed when panel opens -->
+                <div id="featured-briefing" class="mb-12 bg-white border border-gray-200 rounded-xl shadow-lg p-8">
+                    <div class="flex flex-col lg:flex-row gap-6 lg:gap-12 items-start">
+                        <!-- Text Context (Left/Top) -->
+                        <div class="w-full lg:w-1/3">
+                            <span id="featured-tag" class="text-red-600 font-bold uppercase tracking-widest text-xs mb-2 block">Featured Briefing</span>
+                            <h2 id="featured-title" class="text-3xl font-['Oswald'] font-bold uppercase text-black leading-tight mb-3">Compliance Risk: NATO Procurement</h2>
+                            
+                            <!-- 1. General Context/Scoop -->
+                            <p id="article-context-summary" class="text-gray-500 text-sm italic mb-4">The FTM investigation exposed corruption risks surrounding a key NATO procurement executive and subsequent legal freezing of contracts, implicating several third-party tech intermediaries.</p>
+
+                            <!-- 2. Personalized Impact -->
+                            <h4 class="text-sm font-bold text-red-600 mt-4 mb-1 uppercase">HOW THIS IMPACTS YOUR WORKFIELD:</h4>
+                            <p id="featured-summary" class="text-gray-600 text-sm leading-relaxed mb-6">Audit Alert: FTM investigation reveals 3 tech intermediaries linked to corruption probe at NATO's procurement body (NSPA). This presents immediate counterparty risk for financiers and suppliers.</p>
+
+
+                            <div class="border-t border-gray-200 pt-4 mt-auto full-article-link-container">
+                                <span class="text-[10px] font-bold uppercase text-gray-400 block mb-1">Want more context on this situation? Read the full article:</span>
+                                <a href="#" class="text-xs font-bold text-black hover:underline decoration-red-500 flex items-center gap-1">
+                                    <span id="article-source-title">"NATO's procurement chief under fire amid corruption scandal..."</span>
+                                    <span class="text-red-600 font-bold ml-1">>></span>
+                                </a>
+                            </div>
+                        </div>
+
+                        <!-- Visual Tool (Right/Bottom) -->
+                        <div id="featured-visual-container" class="w-full lg:w-2/3 bg-[#F3EFEA] rounded-lg p-6 min-h-[250px] flex items-center justify-center border border-gray-300 relative overflow-hidden">
+                            <!-- Visual will be injected here -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            
+            <div class="h-32"></div>
+        </div>
+    </div>
+
+    <!-- DETAIL PANEL (Now hidden and unused in this version) -->
+    <div id="detail-panel" class="detail-panel"></div>
+
+    <script>
+        // --- CONTENT DATA ---
+        const sectorData = {
+            finance: {
+                title: "Finance & Economy Feed",
+                articles: [
+                    // Featured Article (Index 0)
+                    { 
+                        id: "f1", 
+                        title: "Compliance Risk: NATO Procurement", 
+                        context: "The FTM investigation exposed corruption risks surrounding a key NATO procurement executive and subsequent legal freezing of contracts, implicating several third-party tech intermediaries.",
+                        summary: "Audit Alert: FTM investigation reveals 3 tech intermediaries linked to corruption probe at NATO's procurement body (NSPA). This presents immediate counterparty risk for financiers and suppliers due to non-transparent tech intermediary links. Use the tool below for immediate screening.", 
+                        tag: "Compliance", 
+                        risk: "High", 
+                        article_title: "NATO's procurement chief under fire amid corruption scandal", 
+                        tool: { title: "Subcontractor Screener", desc: "TOOL EXPLANATION: This network visualization helps compliance officers check their vendor list against the NSPA corruption file to identify linked third-parties and potential financial exposure.", visual: "network" }
+                    },
+                    // Secondary Articles
+                    { id: "f2", title: "Investment Warning: Hydrogen Bonds", context: "The original climate story explored the technical feasibility of the Namibia green hydrogen project and found major delays, impacting global supply timelines.", summary: "The original climate story about the Namibia hydrogen dream misses the financial implications. Massive infrastructure delays are depressing the expected yields of green bonds, requiring portfolio adjustment and reassessment of 2025 forecasts. Use the tool below to recalculate yields.", tag: "Green Bonds", risk: "Med", article_title: "Europe's climate goals at risk as hydrogen dream faces wake-up call", tool: { title: "Yield Recalculator", desc: "TOOL EXPLANATION: Use this bar chart to quickly compare the original EU production target vs. the current reality based on recent infrastructure delays.", visual: "calc" }},
+                    { id: "f3", title: "Reputational Risk: Platform Ad Spend", summary: "The EU watchdog investigation into X hiding risks shows brands are unwittingly funding platforms non-compliant with the DSA. This poses a major reputational and legal risk for your advertising spend and brand safety. Use the tool to track funding flows.", context: "The original Watchdog story detailed executive negligence regarding content moderation on a major social media platform. FTM analysts tracked subsequent shifts in ad spending.", tag: "Advertising", risk: "Med", article_title: "Watchdog slams EU executive for hiding user risks on Elon Musk's X", tool: { title: "Ad Spend Tracker", desc: "TOOL EXPLANATION: This chart visualizes the shift in lobbying budgets from traditional Brussels methods to opaque dark ad spending, bypassing regulatory scrutiny.", visual: "bar" }}
+                ]
+            },
+            security: {
+                title: "Security & Defence Feed",
+                articles: [
+                    // Featured Article (Index 0)
+                    { id: "s1", title: "Supply Chain Gap: Hardware", context: "The original FTM investigation exposed corruption risks surrounding a key NATO procurement executive, directly impacting critical defense infrastructure.", summary: "The NSPA corruption scandal directly leads to a halt in the delivery of critical communication equipment, impacting operational readiness across NATO countries. This map tracks the status of stalled shipments for immediate tactical analysis.", tag: "Logistics", risk: "Critical", article_title: "NATO's procurement chief under fire amid corruption scandal", tool: { title: "Delivery Map", desc: "TOOL EXPLANATION: This map visualization shows the precise locations of halted shipments due to the legal freeze on NSPA contracts.", visual: "map" }},
+                    // Secondary Articles
+                    { id: "s2", title: "Border Control Failure", context: "The original article detailed how EU border funds in Senegal led to increased repression and civil unrest, which ironically pushed more people toward migration.", summary: "The investigation into Senegal migration shows that EU funds are leaking to local militias, undermining border security missions and increasing refugee flows. This visual tracks the €300M fund flow for accountability.", tag: "Migration", risk: "High", article_title: "Senegal's EU-funded migration crackdown puts innocent people behind bars", tool: { title: "Fund Flow Analysis", desc: "TOOL EXPLANATION: This flow diagram breaks down the EU funding allocation vs. verified spending and leakage to local militias.", visual: "flow" }},
+                    { id: "s3", title: "Data Security Precedent", summary: "The EU Watchdog's findings on X set a legal blueprint for monitoring platforms critical for defense communications. This forces new scrutiny on securing sensitive data transmission protocols.", context: "The original Watchdog story detailed executive negligence regarding content moderation on a major social media platform, which raised military communication security concerns.", tag: "Cyber Ops", risk: "Med", article_title: "Watchdog slams EU executive for hiding user risks on Elon Musk's X", tool: { title: "Monitoring Blueprint", desc: "TOOL EXPLANATION: This checklist visualizes key compliance gaps that need immediate attention in platform monitoring, based on the DSA investigation.", visual: "check" }}
+                ]
+            },
+            tech: {
+                title: "Democracy & Tech Feed",
+                articles: [
+                    // Featured Article (Index 0)
+                    { id: "t1", title: "DSA Liability: Platform Risk", summary: "Internal memos confirm EU execs ignored X warnings, setting a critical precedent for future DSA enforcement against all major platforms. The core issue is executive negligence. Use the checklist to assess your platform's liability.", context: "The original Watchdog story detailed executive negligence regarding content moderation on a major social media platform.", tag: "Regulation", risk: "Critical", article_title: "Watchdog slams EU executive for hiding user risks on Elon Musk's X", tool: { title: "Liability Checklist", desc: "TOOL EXPLANATION: This checklist helps legal teams compare internal moderation logs against EU evidence.", visual: "check" }},
+                    // Secondary Articles
+                    { id: "t2", title: "Lobby Shift: Dark Ads", summary: "Fossil lobby shifts budget from Brussels to Meta, bypassing traditional lobbying channels and creating new 'dark patterns' for tech regulation. Use the graph to track budget shifts.", context: "The original fossil lobby story exposed shifting influence tactics by old energy firms from traditional EU meetings to modern digital influence campaigns.", tag: "Influence", risk: "Med", article_title: "Lobbyists push fossil ads in clean tech debate", tool: { title: "Ad Spend Tracker", desc: "TOOL EXPLANATION: This bar chart visualizes the shift in lobbying budgets from traditional Brussels methods to opaque dark ad spending.", visual: "bar" }},
+                    { id: "t3", title: "Private Equity Job Cuts", summary: "Analysis of major tech acquisitions reveals a pattern of swift job cuts and price hikes after EU takeovers, threatening the European tech labor market. Use the tool to see the trends.", context: "The original article focused on the acquisition strategy of Private Equity firm X and its impact on the employment conditions of a specific European tech company.", tag: "Market Consolidation", risk: "Med", article_title: "WeTransfer owner snaps up apps, then sacks workers", tool: { title: "Layoff Trend Chart", desc: "TOOL EXPLANATION: This line chart visualizes the direct correlation between private equity acquisition and job losses post-takeover.", visual: "line" }}
+                ]
+            },
+            climate: {
+                title: "Climate & Energy Feed",
+                articles: [
+                    // Featured Article (Index 0)
+                    { id: "c1", title: "Water Stress: Datacenters", summary: "While the EU worries about drought, hyperscalers are exceeding water permits in dry zones. This resource conflict demands immediate policy intervention as local water tables drop dramatically. Use the map to check usage.", context: "The original article detailed how a recent drought exposed inconsistencies between industrial water permits and actual usage by large tech facilities.", tag: "Resource", risk: "High", article_title: "Datacenters drain local water reserves", tool: { title: "Water Usage Map", desc: "TOOL EXPLANATION: This gauge visualizes the permitted vs. actual water usage in key drought zones, based on FTM's localized data.", visual: "gauge" }},
+                    // Secondary Articles
+                    { id: "c2", title: "Budget Conflict: Defence vs. Green", summary: "The focus on the 2% NATO norm leads to a directly measurable reduction in national climate investment budgets. This is a clear political trade-off you must communicate. Use the chart to illustrate the shift.", context: "The Defence article revealed where specific NATO member states were cutting non-defense budgets to meet the 2% spending target.", tag: "Budget", risk: "High", article_title: "NATO's procurement chief under fire amid corruption scandal", tool: { title: "Budget Trade-off Chart", desc: "TOOL EXPLANATION: This pie chart illustrates the measured shift in national budget allocation from environmental projects to military spending.", visual: "pie" }}
+                ]
+            }
+        };
+
+        // --- DRAG & DROP LOGIC ---
+        const arena = document.getElementById('drag-arena');
+        const feedPanel = document.getElementById('feed-panel');
+        const hubText = document.getElementById('hub-text');
+        const dropZone = document.getElementById('drop-zone');
+        const instruction = document.getElementById('instruction-text');
+        const tabNav = document.getElementById('tab-nav');
+        const tabContent = document.getElementById('tab-content');
+
+        let activeDraggable = null;
+        let offset = { x: 0, y: 0 };
+        let activeSector = null;
+
+        document.querySelectorAll('.draggable-node').forEach(node => {
+            node.addEventListener('mousedown', dragStart);
+            node.addEventListener('touchstart', dragStart, {passive: false});
+            
+            // Store original positions on load
+            node.dataset.origTop = node.style.top;
+            node.dataset.origLeft = node.style.left;
+            node.dataset.origRight = node.style.right;
+            node.dataset.origBottom = node.style.bottom;
+        });
+
+        function dragStart(e) {
+            if(e.type==='touchstart'){
+                offset.x = e.touches[0].clientX; offset.y = e.touches[0].clientY;
+            } else {
+                offset.x = e.clientX; offset.y = e.clientY;
+            }
+            activeDraggable = e.target.closest('.draggable-node');
+            document.addEventListener('mousemove', drag);
+            document.addEventListener('mouseup', dragEnd);
+            document.addEventListener('touchmove', drag, {passive:false});
+            document.addEventListener('touchend', dragEnd);
+        }
+
+        function drag(e) {
+            if (!activeDraggable) return;
+            e.preventDefault();
+            let cx = e.type === 'touchmove' ? e.touches[0].clientX : e.clientX;
+            let cy = e.type === 'touchmove' ? e.touches[0].clientY : e.clientY;
+
+            activeDraggable.style.position = 'fixed';
+            activeDraggable.style.left = (cx - 64) + 'px';
+            activeDraggable.style.top = (cy - 64) + 'px';
+            activeDraggable.style.zIndex = 100;
+            activeDraggable.style.right = 'auto';
+            activeDraggable.style.bottom = 'auto';
+
+            const rect = dropZone.getBoundingClientRect();
+            const dist = Math.hypot(rect.x + rect.width/2 - cx, rect.y + rect.height/2 - cy);
+            if(dist < 100) {
+                dropZone.style.borderColor = 'white';
+                dropZone.style.transform = 'scale(1.1)';
+            } else {
+                dropZone.style.borderColor = '#4b5563';
+                dropZone.style.transform = 'scale(1)';
+            }
+        }
+
+        function dragEnd(e) {
+            if (!activeDraggable) return;
+            
+            const rect = dropZone.getBoundingClientRect();
+            const cx = parseInt(activeDraggable.style.left) + 64;
+            const cy = parseInt(activeDraggable.style.top) + 64;
+            const dist = Math.hypot(rect.x + rect.width/2 - cx, rect.y + rect.height/2 - cy);
+            
+            const isCurrentlyActive = activeDraggable.classList.contains('dropped');
+
+            if(dist < 100) {
+                // Case 1: Drop/Re-drop inside the drop zone (always activate/maintain)
+                const sector = activeDraggable.id.replace('node-', '');
+                activateFeed(sector, activeDraggable); 
+            } else if (isCurrentlyActive) {
+                // Case 2: Already active node released outside the drop zone -> FULL RESET
+                resetAll(e);
+            } else {
+                // Case 3: Initial drag failed, released outside the drop zone -> Revert to origin
+                revertPosition(activeDraggable);
+            }
+            
+            dropZone.style.borderColor = '#4b5563';
+            dropZone.style.transform = 'scale(1)';
+            activeDraggable = null;
+            document.removeEventListener('mousemove', drag);
+            document.removeEventListener('mouseup', dragEnd);
+            document.removeEventListener('touchmove', drag);
+            document.removeEventListener('touchend', dragEnd);
+        }
+
+        function revertPosition(node) {
+            node.style.position = 'absolute';
+            
+            // Explicitly clear fixed pixel positions set during drag
+            node.style.removeProperty('left');
+            node.style.removeProperty('top');
+
+            // Restore original percentage values
+            node.style.top = node.dataset.origTop;
+            node.style.left = node.dataset.origLeft;
+            node.style.right = node.dataset.origRight;
+            node.style.bottom = node.dataset.origBottom;
+            
+            node.style.zIndex = 30;
+        }
+
+        // --- ACTIVATE / RESET ---
+
+        function activateFeed(sector, nodeElement) {
+            // 1. Lock Node in Center
+            activeSector = sector;
+            nodeElement.classList.add('dropped');
+            const rect = dropZone.getBoundingClientRect();
+            
+            // Calculate center position relative to the arena, not fixed screen
+            const arenaRect = arena.getBoundingClientRect();
+            nodeElement.style.left = (rect.left + rect.width/2 - 64 - arenaRect.left) + 'px';
+            nodeElement.style.top = (rect.top + rect.height/2 - 64 - arenaRect.top) + 'px';
+            nodeElement.style.position = 'absolute'; // Change back to absolute after setting new px coords
+            
+            // 2. Fade out others
+            document.querySelectorAll('.draggable-node').forEach(n => {
+                if(n !== nodeElement) n.style.opacity = '0';
+            });
+            instruction.style.opacity = '0';
+            hubText.innerHTML = "LOADING...";
+            hubText.style.color = "var(--ftm-red)";
+
+            // 3. Show Feed
+            setTimeout(() => {
+                renderFeed(sector);
+                feedPanel.classList.add('active');
+                arena.style.transform = 'translateY(-30%) scale(0.9)'; // Push background back
+                hubText.innerHTML = "FTM<br>ACTIVE";
+                hubText.style.color = "white";
+            }, 600);
+        }
+
+        function resetAll(e) {
+            if(e) e.stopPropagation(); // Stop click passing through to drag start
+            
+            // 1. Hide Panels
+            feedPanel.classList.remove('active');
+            
+            // 2. Reset Visuals
+            arena.style.transform = 'translateY(0) scale(1)';
+            instruction.style.opacity = '1';
+            hubText.innerHTML = "FTM<br>FOCUSFEED";
+            hubText.style.color = "white";
+            
+            // 3. Return Nodes to original positions
+            document.querySelectorAll('.draggable-node').forEach(node => {
+                // Ensure CSS transition starts by removing 'dropped' class first
+                node.classList.remove('dropped');
+                
+                // Restore positioning attributes to original percentages (via revertPosition)
+                revertPosition(node);
+
+                // Make node visible again
+                node.style.opacity = '1'; 
+            });
+            activeSector = null;
+        }
+
+        // --- RENDER FEED & DETAILS ---
+
+        function renderFeed(sector) {
+            const data = sectorData[sector];
+            
+            // 1. Set Main Title
+            const feedTitle = document.getElementById('feed-title');
+            if (feedTitle) feedTitle.innerText = data.title;
+
+            // 2. Render Tabs (One tab per article)
+            tabNav.innerHTML = '';
+            
+            data.articles.forEach((article, index) => {
+                const button = document.createElement('button');
+                // Use a standard block button style for vertical list display
+                button.className = `tab-btn px-6 py-3 text-sm font-['Oswald'] ${index === 0 ? 'active-tab' : ''}`;
+                // Use the original article title as the tab title
+                button.innerHTML = article.article_title; 
+                button.onclick = () => switchArticle(article, button);
+                tabNav.appendChild(button);
+            });
+
+            // 3. Render the Content for the first (featured) article
+            if (data.articles.length > 0) {
+                renderArticleDetail(data.articles[0]);
+            }
+        }
+
+        function switchArticle(article, button) {
+            // Highlight active tab
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active-tab'));
+            if(button) button.classList.add('active-tab');
+
+            // Render the details
+            renderArticleDetail(article);
+
+            // AUTO-SCROLL: Scroll the feed-panel content to the top of the featured briefing
+            const feedPanelContent = document.querySelector('#feed-panel'); // Scroll the entire feed panel
+            const targetElement = document.getElementById('featured-briefing');
+
+            if (feedPanelContent && targetElement) {
+                // Calculate the position of the content area relative to the scrollable panel
+                const targetTop = targetElement.offsetTop;
+                // Scroll the feed panel's content area up to the top of the article details
+                feedPanelContent.scrollTo({
+                    top: targetTop - 10, // Scroll to the top of the featured briefing element, minus a small offset
+                    behavior: 'smooth'
+                });
+            }
+        }
+
+        function renderArticleDetail(article) {
+            // Retrieve elements safely
+            const featuredTitle = document.getElementById('featured-title');
+            const featuredSummary = document.getElementById('featured-summary');
+            const featuredTag = document.getElementById('featured-tag');
+            const articleContextSummary = document.getElementById('article-context-summary'); // New Element
+            const featuredLinkContainer = document.querySelector('#featured-briefing .full-article-link-container');
+            const featuredVisualContainer = document.getElementById('featured-visual-container');
+            
+            // Apply innerText only if elements exist
+            // Title in content area is the custom title now (e.g., Compliance Risk: NATO Procurement)
+            if (featuredTitle) featuredTitle.innerText = article.title; 
+            // Summary is the custom, context-setting text
+            if (featuredSummary) featuredSummary.innerText = article.summary;
+            if (featuredTag) featuredTag.innerText = article.tag + " PRIORITY BRIEFING";
+            
+            // 1. ORIGINAL SCOOP CONTEXT - REMOVED the "ORIGINAL FTM SCOOP" title
+            if (articleContextSummary) articleContextSummary.innerText = article.context;
+            
+            // Full article link construction
+            if (featuredLinkContainer) {
+                featuredLinkContainer.innerHTML = `
+                    <span class="text-[10px] font-bold uppercase text-gray-400 block mb-1">Want more context on this situation? Read the full article:</span>
+                    <a href="#" class="text-xs font-bold text-black hover:underline decoration-red-500 flex items-center gap-1">
+                        <span id="article-source-title">"${article.article_title}..."</span>
+                        <span class="text-red-600 font-bold ml-1">>></span>
+                    </a>
+                `;
+            }
+            
+            // Inject Visual Tool (ensure unique ID for chart rendering)
+            const chartId = 'dynamic-chart';
+            if (featuredVisualContainer) {
+                featuredVisualContainer.innerHTML = getToolHTML(article.tool.visual, chartId, article.tool.desc); // Pass tool explanation here
+            }
+
+            // Initialize chart specifically for the featured element if needed
+            if (article.tool.visual === 'calc') initChart(chartId, 'bar', ['2025 Target', 'Current Yield'], [100, 35], ['#D12E2E', '#555555']);
+            if (article.tool.visual === 'bar') initChart(chartId, 'bar', ['Direct Lobby', 'Dark Ads'], [20, 80], ['#D12E2E', '#555555']);
+            if (article.tool.visual === 'pie') initChart(chartId, 'pie', ['Security', 'Aid', 'Leakage'], [40, 20, 40], ['#D12E2E', '#555555', '#AAAAAA']);
+            if (article.tool.visual === 'line') initChart(chartId, 'line', ['Q1', 'Q2', 'Q3', 'Q4'], [100, 95, 70, 65], ['#D12E2E']);
+            if (article.tool.visual === 'check') {
+                // No chart, but maybe custom setup for the check visual
+            }
+        }
+
+        // --- VISUALS ---
+        function getToolHTML(type, chartId, toolDesc) {
+            // General Tool Wrapper
+            const wrapper = (content) => `
+                <div class="absolute inset-0 flex flex-col justify-between p-4">
+                    <span class="text-xs font-bold uppercase text-gray-700 block mb-2">TOOL EXPLANATION:</span>
+                    <p class="text-sm text-gray-700 mb-4">${toolDesc}</p>
+                    <div class="flex-grow flex items-center justify-center">
+                        ${content}
+                    </div>
+                </div>
+            `;
+
+            if(type === 'network') return wrapper(`<div class="w-32 h-32 border border-gray-700 rounded-full flex items-center justify-center text-black font-bold text-xs z-10 bg-white">NSPA</div><div class="absolute top-1/4 left-1/4 w-4 h-4 bg-red-600 rounded-full animate-ping"></div>`);
+            if(type === 'calc') return wrapper(`<div class="text-center w-full"><div class="text-6xl font-['Oswald'] font-bold text-red-600">-65%</div><div class="text-sm uppercase tracking-widest font-bold mt-2">Output Deficit (Delayed Project)</div></div>`);
+            if(type === 'check') return `<div class="w-full max-w-md bg-white p-6 shadow-sm border border-gray-300"><div class="flex flex-col gap-3"><div class="flex justify-between items-center border-b pb-2"><span class="font-bold text-gray-700">Moderation Logs Complete</span><span class="text-red-600 font-bold">MISSING</span></div><div class="flex justify-between items-center border-b pb-2"><span class="font-bold text-gray-700">EU Data Access Granted</span><span class="text-green-600 font-bold">YES</span></div><div class="flex justify-between items-center border-b pb-2"><span class="font-bold text-gray-700">Internal Whistleblower Report</span><span class="text-red-600 font-bold">MISSING</span></div></div></div>`;
+            if(type === 'bar' || type === 'pie' || type === 'line') return `<canvas id="${chartId}" class="w-full h-full max-h-[350px]"></canvas>`;
+            if(type === 'gauge') return wrapper(`<div class="relative w-48 h-24 overflow-hidden"><div class="w-full h-full bg-gray-200 rounded-t-full"></div><div class="absolute bottom-0 left-0 w-full h-full bg-red-600 rounded-t-full origin-bottom" style="transform: rotate(120deg);"></div><span class="absolute bottom-0 left-1/2 -translate-x-1/2 text-2xl font-bold">CRITICAL</span></div>`);
+            if(type === 'flow') return wrapper(`<div class="flex w-full gap-2 h-12"><div class="bg-green-500 w-[20%]"></div><div class="bg-gray-400 w-[30%]"></div><div class="bg-red-600 w-[50%] animate-pulse"></div></div>`);
+            if(type === 'map') return wrapper(`<div class="w-full h-full bg-slate-300 flex items-center justify-center"><svg class="w-20 h-20 text-red-600"><path fill="currentColor" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5S10.62 6.5 12 6.5s2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg><span class="absolute top-4 right-4 text-xs font-bold text-red-800">MAPPING FREEZE</span></div>`);
+            if(type === 'pie') return wrapper(`<canvas id="${chartId}" class="w-full h-full max-h-[350px]"></canvas>`);
+
+            return ``;
+        }
+
+        function initChart(id, type, labels, dataValues, colors) {
+            setTimeout(() => {
+                const ctx = document.getElementById(id);
+                if (!ctx) return;
+                
+                // Destroy existing chart instance if it exists
+                if (ctx.chart) ctx.chart.destroy();
+
+                ctx.chart = new Chart(ctx.getContext('2d'), {
+                    type: type,
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Metrics',
+                            data: dataValues,
+                            backgroundColor: colors,
+                            borderColor: colors[0],
+                            borderWidth: type === 'line' ? 3 : 0,
+                            fill: type === 'line' ? false : true
+                        }]
+                    },
+                    options: { 
+                        plugins: { legend: { display: type === 'pie' } }, 
+                        scales: { 
+                            x: { display: type !== 'pie', grid: {display: false} }, 
+                            y: { display: type !== 'pie', beginAtZero: true, grid: {color: '#ddd'} } 
+                        } 
+                    }
+                });
+            }, 100);
+        }
+    </script>
+</body>
+</html>
